@@ -6,15 +6,15 @@ import {
   CheckCircle2,
   CloudOff,
   CreditCard,
+  Download,
+  ExternalLink,
   Minus,
   Plus,
-  Printer,
   QrCode,
   Receipt,
   Search,
   ShoppingCart,
   Smartphone,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useLocale } from "next-intl";
@@ -26,7 +26,16 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { BarcodeSvg, QrCodeSvg } from "@/components/ui/qr-barcode";
-import { formatMoneyCents, parseJsonArray, parseStoreStocks, type SaleLineItem } from "@/lib/commerce";
+import { Link } from "@/i18n/navigation";
+import {
+  buildProductQrUrl,
+  buildReceiptQrUrl,
+  formatMoneyCents,
+  parseJsonArray,
+  parseStoreStocks,
+  type SaleLineItem,
+} from "@/lib/commerce";
+import { downloadQrProductsPdf } from "@/lib/pdf-export";
 import { cn } from "@/lib/utils";
 import { createPosSaleAction } from "@/server/commerce/actions";
 import type { Product, Sale } from "@/server/db/schema";
@@ -88,7 +97,11 @@ export function PosTerminal({
   const addToCart = (product: Product) => {
     const available = getProductStoreStock(product);
     if (available <= 0) {
-      toast.warning(isFr ? `Attention : ${product.name} est en rupture de stock.` : `Warning: ${product.name} is out of stock.`);
+      toast.warning(
+        isFr
+          ? `Attention : ${product.name} est en rupture de stock.`
+          : `Warning: ${product.name} is out of stock.`,
+      );
     }
     setCart((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
@@ -116,22 +129,15 @@ export function PosTerminal({
     );
     if (match) {
       addToCart(match);
-      toast.success(isFr ? `Scanné : ${match.name}` : `Scanned: ${match.name}`);
+      toast.success(isFr ? `Article ajouté : ${match.name}` : `Added: ${match.name}`);
       setScanInput("");
     } else {
-      toast.error(isFr ? `Aucun produit trouvé pour le code "${scanInput}"` : `No product found for code "${scanInput}"`);
+      toast.error(
+        isFr
+          ? `Aucun produit trouvé pour le code "${scanInput}"`
+          : `No product found for code "${scanInput}"`,
+      );
     }
-  };
-
-  const simulateRandomScan = () => {
-    if (products.length === 0) return;
-    const randomProd = products[Math.floor(Math.random() * products.length)]!;
-    addToCart(randomProd);
-    toast.success(
-      isFr
-        ? `Scan douchette : ${randomProd.barcode} (${randomProd.name})`
-        : `Barcode scanned: ${randomProd.barcode} (${randomProd.name})`,
-    );
   };
 
   const subtotalCents = useMemo(
@@ -184,7 +190,7 @@ export function PosTerminal({
       );
       const offlineReceipt: Sale = {
         id: queued.id,
-        receiptNumber: `OFFLINE-${queued.id.slice(-6).toUpperCase()}`,
+        receiptNumber: `POS-${queued.id.slice(-6).toUpperCase()}`,
         storeId: targetStoreId,
         customerName: payload.customerName,
         customerPhone: payload.customerPhone ?? null,
@@ -218,8 +224,8 @@ export function PosTerminal({
       setCashReceivedEuros("");
       toast.success(
         isFr
-          ? "Vente enregistrée en mode Hors-Ligne ! Elle sera synchronisée dès le retour de la connexion."
-          : "Sale saved in Offline Mode! It will sync automatically once back online.",
+          ? "Vente enregistrée hors-ligne ! Elle sera synchronisée dès le retour du réseau."
+          : "Sale saved offline! It will sync automatically once back online.",
       );
       return;
     }
@@ -249,6 +255,48 @@ export function PosTerminal({
     [activeReceipt],
   );
 
+  const activeReceiptLiveQrUrl = useMemo(() => {
+    if (!activeReceipt) return "";
+    return buildReceiptQrUrl(activeReceipt, receiptItems, locale);
+  }, [activeReceipt, receiptItems, locale]);
+
+  const handleDownloadReceiptPdf = (sale: Sale) => {
+    const items = parseJsonArray<SaleLineItem>(sale.itemsJson);
+    const liveUrl = buildReceiptQrUrl(sale, items, locale);
+
+    downloadQrProductsPdf({
+      filename: `recu-qr-${sale.receiptNumber}.pdf`,
+      title: `RECU OFFICIEL POS - ${sale.receiptNumber}`,
+      subtitle: `${sale.customerName ?? "Client"} | Paiement: ${sale.paymentMethod.toUpperCase()}`,
+      reference: sale.receiptNumber,
+      totalFormatted: formatMoneyCents(sale.totalCents, locale),
+      mainQrUrl: liveUrl,
+      products: items.map((item) => ({
+        sku: item.sku,
+        name: item.name,
+        barcode: item.barcode,
+        quantity: item.quantity,
+        priceFormatted: formatMoneyCents(item.lineTotalCents, locale),
+        qrUrl: buildProductQrUrl(
+          {
+            sku: item.sku,
+            name: item.name,
+            barcode: item.barcode,
+            salePriceCents: item.unitPriceCents,
+            stockQuantity: item.quantity,
+          },
+          locale,
+        ),
+      })),
+    });
+
+    toast.success(
+      isFr
+        ? `PDF généré (uniquement le QR Code et les ${items.length} produit(s) du reçu ${sale.receiptNumber}) !`
+        : `PDF generated for receipt ${sale.receiptNumber}!`,
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Header & Tabs */}
@@ -259,13 +307,13 @@ export function PosTerminal({
               {isFr ? "Point de Vente (POS / Caisse)" : "Point of Sale (POS Terminal)"}
             </h1>
             <Badge tone="primary">
-              {activeStore ? `${activeStore.code} — ${activeStore.city}` : isFr ? "Multi-Boutiques" : "All Stores"}
+              {activeStore ? `${activeStore.code} — ${activeStore.city}` : isFr ? "Boutique" : "Store"}
             </Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             {isFr
-              ? "Scan code-barres instantané, encaissement multi-modes, génération de reçus QR Code et support hors-ligne."
-              : "Instant barcode scanning, multi-tender checkout, QR receipt generation, and offline mode support."}
+              ? "Lecteur code-barres matériel ou saisie directe, encaissement rapide et export PDF du QR Code & des produits concernés."
+              : "Hardware barcode scanner or direct input, fast checkout, and PDF export of the QR Code & concerned products."}
           </p>
         </div>
 
@@ -295,7 +343,7 @@ export function PosTerminal({
         <div className="grid gap-6 xl:grid-cols-12">
           {/* Left 7 columns: Barcode Scanner + Product Catalog Grid */}
           <div className="space-y-4 xl:col-span-7">
-            {/* Barcode Scanner Bar */}
+            {/* Hardware Barcode Scanner Bar */}
             <Card className="border-primary/30 bg-primary-soft/20">
               <CardContent className="py-3.5">
                 <form onSubmit={handleBarcodeScan} className="flex flex-wrap items-center gap-2">
@@ -309,18 +357,14 @@ export function PosTerminal({
                       onChange={(e) => setScanInput(e.target.value)}
                       placeholder={
                         isFr
-                          ? "Scanner un code-barres EAN-13 ou saisir un SKU (ex: 3760123450015)…"
-                          : "Scan EAN-13 barcode or enter SKU (e.g. 3760123450015)…"
+                          ? "Scannez un code-barres avec votre douchette ou saisissez le SKU puis Entrée…"
+                          : "Scan barcode with your scanner or enter SKU and press Enter…"
                       }
                       className="ps-9 font-mono text-xs sm:text-sm"
                     />
                   </div>
                   <Button type="submit" size="sm" variant="primary">
-                    {isFr ? "Ajouter Code" : "Add Code"}
-                  </Button>
-                  <Button type="button" size="sm" variant="secondary" onClick={simulateRandomScan}>
-                    <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
-                    {isFr ? "Simuler Scan" : "Simulate Scan"}
+                    {isFr ? "Valider Code" : "Add Code"}
                   </Button>
                 </form>
               </CardContent>
@@ -336,78 +380,108 @@ export function PosTerminal({
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={isFr ? "Rechercher par nom, référence ou code-barres…" : "Search product by name, SKU, or barcode…"}
+                  placeholder={
+                    isFr
+                      ? "Rechercher par nom, référence ou code-barres…"
+                      : "Search product by name, SKU, or barcode…"
+                  }
                   className="ps-9"
                 />
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    className={cn(
-                      "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
-                      selectedCategory === cat
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-surface-muted text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {cat === "all" ? (isFr ? "Tous" : "All") : cat}
-                  </button>
-                ))}
-              </div>
+              {categories.length > 2 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={cn(
+                        "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                        selectedCategory === cat
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-surface-muted text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {cat === "all" ? (isFr ? "Tous" : "All") : cat}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             {/* Product Tiles Grid */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredProducts.map((product) => {
-                const storeStock = getProductStoreStock(product);
-                const isLow = storeStock <= product.minStockThreshold;
-                const inCart = cart.find((c) => c.product.id === product.id)?.quantity ?? 0;
+            {filteredProducts.length === 0 ? (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+                  <Barcode aria-hidden="true" className="size-10 text-muted-foreground/50" />
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      {isFr ? "Aucun produit dans le catalogue" : "No products in catalog yet"}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {isFr
+                        ? "Ajoutez vos produits dans le Catalogue pour commencer à encaisser vos ventes."
+                        : "Add your products in the Catalog to start ringing up sales."}
+                    </p>
+                  </div>
+                  <Button asChild variant="primary" size="sm">
+                    <Link href="/admin/products">
+                      <Plus aria-hidden="true" />
+                      {isFr ? "Ajouter mes produits" : "Add Products"}
+                    </Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredProducts.map((product) => {
+                  const storeStock = getProductStoreStock(product);
+                  const isLow = storeStock <= product.minStockThreshold;
+                  const inCart = cart.find((c) => c.product.id === product.id)?.quantity ?? 0;
 
-                return (
-                  <button
-                    key={product.id}
-                    type="button"
-                    onClick={() => addToCart(product)}
-                    className={cn(
-                      "group flex flex-col justify-between rounded-xl border bg-surface p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-md",
-                      inCart > 0 ? "border-primary ring-1 ring-primary/40" : "border-border",
-                    )}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-[11px] font-medium text-muted-foreground">{product.sku}</span>
-                        <Badge tone={storeStock === 0 ? "danger" : isLow ? "warning" : "success"}>
-                          {storeStock} {product.unit}
-                        </Badge>
-                      </div>
-                      <h3 className="mt-1.5 line-clamp-2 text-sm font-semibold text-foreground group-hover:text-primary">
-                        {product.name}
-                      </h3>
-                      <p className="mt-1 font-mono text-[11px] text-muted-foreground">EAN {product.barcode}</p>
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
-                      <span className="text-base font-bold text-foreground tabular-nums">
-                        {formatMoneyCents(product.salePriceCents, locale)}
-                      </span>
-                      {inCart > 0 ? (
-                        <Badge tone="primary">× {inCart}</Badge>
-                      ) : (
-                        <span className="inline-flex size-7 items-center justify-center rounded-lg bg-primary-soft text-primary group-hover:bg-primary group-hover:text-primary-foreground">
-                          <Plus aria-hidden="true" className="size-4" />
-                        </span>
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      onClick={() => addToCart(product)}
+                      className={cn(
+                        "group flex flex-col justify-between rounded-xl border bg-surface p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-md",
+                        inCart > 0 ? "border-primary ring-1 ring-primary/40" : "border-border",
                       )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono text-[11px] font-medium text-muted-foreground">{product.sku}</span>
+                          <Badge tone={storeStock === 0 ? "danger" : isLow ? "warning" : "success"}>
+                            {storeStock} {product.unit}
+                          </Badge>
+                        </div>
+                        <h3 className="mt-1.5 line-clamp-2 text-sm font-semibold text-foreground group-hover:text-primary">
+                          {product.name}
+                        </h3>
+                        <p className="mt-1 font-mono text-[11px] text-muted-foreground">EAN {product.barcode}</p>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
+                        <span className="text-base font-bold text-foreground tabular-nums">
+                          {formatMoneyCents(product.salePriceCents, locale)}
+                        </span>
+                        {inCart > 0 ? (
+                          <Badge tone="primary">× {inCart}</Badge>
+                        ) : (
+                          <span className="inline-flex size-7 items-center justify-center rounded-lg bg-primary-soft text-primary group-hover:bg-primary group-hover:text-primary-foreground">
+                            <Plus aria-hidden="true" className="size-4" />
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Right 5 columns: Active Cart + Checkout + Live Receipt with QR Code */}
+          {/* Right 5 columns: Active Cart + Checkout + Live Receipt with Scannable QR & PDF Export */}
           <div className="space-y-4 xl:col-span-5">
             <Card className="border-border-strong shadow-sm">
               <CardHeader className="flex-row items-center justify-between">
@@ -419,8 +493,8 @@ export function PosTerminal({
                   <CardDescription>
                     {cart.length === 0
                       ? isFr
-                        ? "Cliquez sur un article ou scannez un code-barres."
-                        : "Click a product or scan a barcode."
+                        ? "Cliquez sur un article ou scannez son code-barres."
+                        : "Click a product or scan its barcode."
                       : isFr
                         ? `${cart.reduce((s, i) => s + i.quantity, 0)} article(s) sélectionné(s)`
                         : `${cart.reduce((s, i) => s + i.quantity, 0)} item(s) in cart`}
@@ -491,7 +565,7 @@ export function PosTerminal({
                     <Input
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder={isFr ? "Ex. Atelier Lumière" : "e.g. Acme Corp"}
+                      placeholder={isFr ? "Nom du client" : "Customer name"}
                     />
                   </div>
                   <div>
@@ -608,7 +682,7 @@ export function PosTerminal({
                   {isOffline ? (
                     <>
                       <CloudOff aria-hidden="true" />
-                      {isFr ? "Encaisser en Mode Hors-Ligne" : "Checkout (Offline Queue)"}
+                      {isFr ? "Encaisser Hors-Ligne" : "Checkout (Offline Queue)"}
                     </>
                   ) : (
                     <>
@@ -620,20 +694,25 @@ export function PosTerminal({
               </CardContent>
             </Card>
 
-            {/* Generated Receipt Card with QR Code & Barcode */}
+            {/* Generated Receipt Card with Live Scannable QR Code & Dedicated PDF Export */}
             {activeReceipt ? (
               <Card className="border-dashed border-border-strong bg-surface">
                 <CardHeader className="flex-row items-center justify-between pb-3">
                   <div>
-                    <Badge tone="success">{isFr ? "Reçu / Facture POS" : "POS Receipt / Invoice"}</Badge>
+                    <Badge tone="success">{isFr ? "Reçu QR Vivant" : "Live QR Receipt"}</Badge>
                     <CardTitle className="mt-1 font-mono text-base">{activeReceipt.receiptNumber}</CardTitle>
                     <CardDescription>
                       {activeReceipt.customerName} • {new Date(activeReceipt.createdAt).toLocaleString(locale)}
                     </CardDescription>
                   </div>
-                  <Button type="button" variant="secondary" size="sm" onClick={() => window.print()}>
-                    <Printer aria-hidden="true" className="size-3.5" />
-                    {isFr ? "Imprimer" : "Print"}
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => handleDownloadReceiptPdf(activeReceipt)}
+                  >
+                    <Download aria-hidden="true" className="size-3.5" />
+                    {isFr ? "Exporter PDF (QR & Produits)" : "Export PDF (QR & Products)"}
                   </Button>
                 </CardHeader>
                 <CardContent className="space-y-3 text-xs">
@@ -655,19 +734,25 @@ export function PosTerminal({
                     <span className="tabular-nums">{formatMoneyCents(activeReceipt.totalCents, locale)}</span>
                   </div>
 
-                  {/* Embedded QR Code & Barcode on the receipt */}
+                  {/* Embedded Live Scannable QR Code & Barcode on the receipt */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-muted p-3">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <p className="flex items-center gap-1 font-semibold text-foreground">
                         <QrCode aria-hidden="true" className="size-3.5 text-primary" />
-                        {isFr ? "Preuve numérique QR & Référence" : "Digital QR Proof & Reference"}
+                        {isFr ? "Scannable par tout smartphone" : "Scannable by any smartphone"}
                       </p>
                       <BarcodeSvg value={activeReceipt.receiptNumber} height={32} />
+                      <a
+                        href={activeReceiptLiveQrUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        <ExternalLink aria-hidden="true" className="size-3" />
+                        {isFr ? "Ouvrir la fiche reçue vivante" : "Open live receipt page"}
+                      </a>
                     </div>
-                    <QrCodeSvg
-                      value={`MINIGEST|RECEIPT:${activeReceipt.receiptNumber}|TOTAL:${(activeReceipt.totalCents / 100).toFixed(2)}EUR|CLIENT:${activeReceipt.customerName ?? "COMPTOIR"}`}
-                      size={88}
-                    />
+                    <QrCodeSvg value={activeReceiptLiveQrUrl} size={108} />
                   </div>
                 </CardContent>
               </Card>
@@ -681,61 +766,78 @@ export function PosTerminal({
             <CardTitle>{isFr ? "Journal des Ventes & Reçus Caisse" : "POS Sales & Receipts Journal"}</CardTitle>
             <CardDescription>
               {isFr
-                ? "Cliquez sur un ticket pour afficher son QR Code et le réimprimer."
-                : "Click any receipt to inspect its QR Code and reprint."}
+                ? "Exportez le PDF contenant uniquement le QR Code et les produits concernés pour n'importe quel ticket."
+                : "Export the dedicated QR Code & concerned products PDF for any receipt."}
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-surface-muted/60 text-xs font-semibold text-muted-foreground uppercase">
-                  <tr>
-                    <th className="px-4 py-3">{isFr ? "N° Ticket" : "Receipt #"}</th>
-                    <th className="px-4 py-3">{isFr ? "Client" : "Customer"}</th>
-                    <th className="px-4 py-3">{isFr ? "Paiement" : "Payment"}</th>
-                    <th className="px-4 py-3">{isFr ? "Statut" : "Status"}</th>
-                    <th className="px-4 py-3 text-right">{isFr ? "Montant TTC" : "Total"}</th>
-                    <th className="px-4 py-3 text-right">{isFr ? "Actions" : "Actions"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {initialSales.map((sale) => (
-                    <tr key={sale.id} className="hover:bg-surface-muted/40">
-                      <td className="px-4 py-3 font-mono font-semibold text-foreground">{sale.receiptNumber}</td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-foreground">{sale.customerName}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(sale.createdAt).toLocaleString(locale)} • {sale.cashierEmail}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 uppercase">
-                        <Badge tone="neutral">{sale.paymentMethod}</Badge>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={sale.status === "completed" ? "success" : "warning"}>{sale.status}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-right font-bold text-foreground tabular-nums">
-                        {formatMoneyCents(sale.totalCents, locale)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setActiveReceipt(sale);
-                            setTab("terminal");
-                          }}
-                        >
-                          <QrCode aria-hidden="true" className="size-4" />
-                          {isFr ? "Reçu QR" : "QR Receipt"}
-                        </Button>
-                      </td>
+            {initialSales.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                {isFr ? "Aucune vente enregistrée pour le moment." : "No sales recorded yet."}
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-surface-muted/60 text-xs font-semibold text-muted-foreground uppercase">
+                    <tr>
+                      <th className="px-4 py-3">{isFr ? "N° Ticket" : "Receipt #"}</th>
+                      <th className="px-4 py-3">{isFr ? "Client" : "Customer"}</th>
+                      <th className="px-4 py-3">{isFr ? "Paiement" : "Payment"}</th>
+                      <th className="px-4 py-3">{isFr ? "Statut" : "Status"}</th>
+                      <th className="px-4 py-3 text-right">{isFr ? "Montant TTC" : "Total"}</th>
+                      <th className="px-4 py-3 text-right">{isFr ? "QR & PDF" : "QR & PDF"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {initialSales.map((sale) => (
+                      <tr key={sale.id} className="hover:bg-surface-muted/40">
+                        <td className="px-4 py-3 font-mono font-semibold text-foreground">{sale.receiptNumber}</td>
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-foreground">{sale.customerName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {new Date(sale.createdAt).toLocaleString(locale)} • {sale.cashierEmail}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 uppercase">
+                          <Badge tone="neutral">{sale.paymentMethod}</Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge tone={sale.status === "completed" ? "success" : "warning"}>{sale.status}</Badge>
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-foreground tabular-nums">
+                          {formatMoneyCents(sale.totalCents, locale)}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setActiveReceipt(sale);
+                                setTab("terminal");
+                              }}
+                            >
+                              <QrCode aria-hidden="true" className="size-4 text-primary" />
+                              QR
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleDownloadReceiptPdf(sale)}
+                            >
+                              <Download aria-hidden="true" className="size-3.5" />
+                              PDF
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

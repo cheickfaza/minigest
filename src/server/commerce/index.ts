@@ -2,15 +2,15 @@ import "server-only";
 
 import { getDb } from "@/server/db/client";
 import { createCommerceRepository, type CommerceRepository } from "./repository";
-import { ensureCommerceSeeded } from "./seed-defaults";
+import { purgeDemoDataIfPresent } from "./seed-defaults";
 
-let seededPromise: Promise<void> | null = null;
+let purgedPromise: Promise<void> | null = null;
 
 export async function commerceRepository(): Promise<CommerceRepository> {
   const db = await getDb();
-  seededPromise ??= ensureCommerceSeeded(db).catch((err) => {
-    console.error("Failed to seed commerce defaults:", err);
+  purgedPromise ??= purgeDemoDataIfPresent(db).catch((err) => {
+    console.error("Failed to purge demo defaults:", err);
   });
-  await seededPromise;
+  await purgedPromise;
   return createCommerceRepository(db);
 }

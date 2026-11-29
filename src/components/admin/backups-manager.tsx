@@ -32,8 +32,6 @@ export function BackupsManager({ backups }: { backups: BackupRecord[] }) {
   const isFr = locale === "fr";
   const {
     isOffline,
-    simulatedOffline,
-    setSimulatedOffline,
     offlineQueue,
     isSyncing,
     removeOfflineOp,
@@ -220,7 +218,7 @@ export function BackupsManager({ backups }: { backups: BackupRecord[] }) {
                 {isOffline ? (
                   <>
                     <CloudOff aria-hidden="true" className="size-3.5" />
-                    {isFr ? "Mode Hors-Connexion Actif" : "Offline Mode Active"}
+                    {isFr ? "Appareil Hors Connexion" : "Device Offline"}
                   </>
                 ) : (
                   <>
@@ -229,21 +227,6 @@ export function BackupsManager({ backups }: { backups: BackupRecord[] }) {
                   </>
                 )}
               </Badge>
-              <Button
-                type="button"
-                size="sm"
-                variant={simulatedOffline ? "primary" : "secondary"}
-                onClick={() => setSimulatedOffline(!simulatedOffline)}
-              >
-                <CloudOff aria-hidden="true" className="size-3.5" />
-                {simulatedOffline
-                  ? isFr
-                    ? "Désactiver Mode Hors-Ligne"
-                    : "Exit Offline Mode"
-                  : isFr
-                    ? "Activer Mode Hors-Ligne"
-                    : "Simulate Offline Mode"}
-              </Button>
             </div>
             <CardTitle className="mt-1">
               {isFr
@@ -252,8 +235,8 @@ export function BackupsManager({ backups }: { backups: BackupRecord[] }) {
             </CardTitle>
             <CardDescription>
               {isFr
-                ? "Les ventes POS et mouvements de stock réalisés sans Internet sont conservés localement et synchronisés sans perte."
-                : "POS sales and stock movements recorded without Internet are stored locally and synced without data loss."}
+                ? "Les ventes POS et mouvements de stock réalisés lors d'une coupure Internet sont conservés localement et synchronisés dès le retour du réseau."
+                : "POS sales and stock movements recorded during an Internet outage are stored locally and synced automatically upon reconnection."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">

@@ -1,24 +1,132 @@
 /**
- * Pure TypeScript ISO/IEC 18004 QR Code (Byte mode, ECC Level L, Versions 1..6)
+ * Pure TypeScript ISO/IEC 18004 QR Code (Byte mode, ECC Level L, Versions 1..10)
  * and Code-128B linear barcode generator. Zero external runtime dependencies.
  */
 
 interface VersionSpec {
   version: number;
   size: number;
-  dataCodewords: number;
-  ecCodewords: number;
+  totalDataCodewords: number;
+  ecCodewordsPerBlock: number;
+  numBlocksGroup1: number;
+  dataCodewordsGroup1: number;
+  numBlocksGroup2: number;
+  dataCodewordsGroup2: number;
   alignment: number[];
 }
 
-// ISO/IEC 18004 Level L capacities (single block for versions 1..6)
+// ISO/IEC 18004 Table 9 & Table 13 — Level L specifications for Versions 1..10
 const VERSIONS: VersionSpec[] = [
-  { version: 1, size: 21, dataCodewords: 19, ecCodewords: 7, alignment: [] },
-  { version: 2, size: 25, dataCodewords: 34, ecCodewords: 10, alignment: [6, 18] },
-  { version: 3, size: 29, dataCodewords: 55, ecCodewords: 15, alignment: [6, 22] },
-  { version: 4, size: 33, dataCodewords: 80, ecCodewords: 20, alignment: [6, 26] },
-  { version: 5, size: 37, dataCodewords: 108, ecCodewords: 26, alignment: [6, 30] },
-  { version: 6, size: 41, dataCodewords: 136, ecCodewords: 36, alignment: [6, 34] }, // 2 blocks of 68 data + 18 ec
+  {
+    version: 1,
+    size: 21,
+    totalDataCodewords: 19,
+    ecCodewordsPerBlock: 7,
+    numBlocksGroup1: 1,
+    dataCodewordsGroup1: 19,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [],
+  },
+  {
+    version: 2,
+    size: 25,
+    totalDataCodewords: 34,
+    ecCodewordsPerBlock: 10,
+    numBlocksGroup1: 1,
+    dataCodewordsGroup1: 34,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 18],
+  },
+  {
+    version: 3,
+    size: 29,
+    totalDataCodewords: 55,
+    ecCodewordsPerBlock: 15,
+    numBlocksGroup1: 1,
+    dataCodewordsGroup1: 55,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 22],
+  },
+  {
+    version: 4,
+    size: 33,
+    totalDataCodewords: 80,
+    ecCodewordsPerBlock: 20,
+    numBlocksGroup1: 1,
+    dataCodewordsGroup1: 80,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 26],
+  },
+  {
+    version: 5,
+    size: 37,
+    totalDataCodewords: 108,
+    ecCodewordsPerBlock: 26,
+    numBlocksGroup1: 1,
+    dataCodewordsGroup1: 108,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 30],
+  },
+  {
+    version: 6,
+    size: 41,
+    totalDataCodewords: 136,
+    ecCodewordsPerBlock: 18,
+    numBlocksGroup1: 2,
+    dataCodewordsGroup1: 68,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 34],
+  },
+  {
+    version: 7,
+    size: 45,
+    totalDataCodewords: 156,
+    ecCodewordsPerBlock: 20,
+    numBlocksGroup1: 2,
+    dataCodewordsGroup1: 78,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 22, 38],
+  },
+  {
+    version: 8,
+    size: 49,
+    totalDataCodewords: 194,
+    ecCodewordsPerBlock: 24,
+    numBlocksGroup1: 2,
+    dataCodewordsGroup1: 97,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 24, 42],
+  },
+  {
+    version: 9,
+    size: 53,
+    totalDataCodewords: 232,
+    ecCodewordsPerBlock: 30,
+    numBlocksGroup1: 2,
+    dataCodewordsGroup1: 116,
+    numBlocksGroup2: 0,
+    dataCodewordsGroup2: 0,
+    alignment: [6, 26, 46],
+  },
+  {
+    version: 10,
+    size: 57,
+    totalDataCodewords: 274,
+    ecCodewordsPerBlock: 18,
+    numBlocksGroup1: 2,
+    dataCodewordsGroup1: 68,
+    numBlocksGroup2: 2,
+    dataCodewordsGroup2: 69,
+    alignment: [6, 28, 50],
+  },
 ];
 
 // GF(256) with primitive polynomial 0x11d
@@ -72,64 +180,84 @@ function rsEncode(data: Uint8Array, ecCount: number): Uint8Array {
 
 // Precomputed BCH format info for Level L (01) and mask patterns 0..7
 const FORMAT_BITS_L = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976];
+// Precomputed 18-bit Golay version info for versions 7..10
+const VERSION_INFO_BITS: Record<number, number> = {
+  7: 0x07c94,
+  8: 0x085bc,
+  9: 0x09a99,
+  10: 0x0a4d3,
+};
 
 /**
  * Generates a boolean 2D matrix representing a scannable ISO QR Code for `text`.
  */
 export function generateQrMatrix(text: string): boolean[][] {
-  const utf8 = new TextEncoder().encode(text.slice(0, 130));
+  const utf8 = new TextEncoder().encode(text.slice(0, 270));
   const spec =
-    VERSIONS.find((v) => v.dataCodewords >= utf8.length + 2) ?? VERSIONS[VERSIONS.length - 1]!;
-  const maxLen = spec.dataCodewords - 2;
+    VERSIONS.find((v) => {
+      const overhead = v.version >= 10 ? 3 : 2;
+      return v.totalDataCodewords >= utf8.length + overhead;
+    }) ?? VERSIONS[VERSIONS.length - 1]!;
+
+  const countBits = spec.version >= 10 ? 16 : 8;
+  const maxLen = spec.totalDataCodewords - (spec.version >= 10 ? 3 : 2);
   const payload = utf8.length > maxLen ? utf8.slice(0, maxLen) : utf8;
 
-  // Build bit stream: Mode 0100 (4 bits), count (8 bits), bytes, terminator
   const bits: number[] = [];
   const pushBits = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
   };
   pushBits(0b0100, 4);
-  pushBits(payload.length, 8);
+  pushBits(payload.length, countBits);
   for (const byte of payload) pushBits(byte, 8);
 
-  const totalDataBits = spec.dataCodewords * 8;
+  const totalDataBits = spec.totalDataCodewords * 8;
   const terminator = Math.min(4, totalDataBits - bits.length);
   pushBits(0, terminator);
   while (bits.length % 8 !== 0) bits.push(0);
 
-  const dataBytes = new Uint8Array(spec.dataCodewords);
+  const dataBytes = new Uint8Array(spec.totalDataCodewords);
   for (let i = 0; i < bits.length / 8; i++) {
     let b = 0;
     for (let j = 0; j < 8; j++) b = (b << 1) | bits[i * 8 + j]!;
     dataBytes[i] = b;
   }
   const pads = [0xec, 0x11];
-  for (let i = bits.length / 8, p = 0; i < spec.dataCodewords; i++, p++) {
+  for (let i = bits.length / 8, p = 0; i < spec.totalDataCodewords; i++, p++) {
     dataBytes[i] = pads[p % 2]!;
   }
 
-  let finalCodewords: Uint8Array;
-  if (spec.version === 6) {
-    // Version 6-L uses 2 interleaved blocks of 68 data + 18 EC codewords
-    const b1 = dataBytes.slice(0, 68);
-    const b2 = dataBytes.slice(68, 136);
-    const ec1 = rsEncode(b1, 18);
-    const ec2 = rsEncode(b2, 18);
-    finalCodewords = new Uint8Array(136 + 36);
-    let idx = 0;
-    for (let i = 0; i < 68; i++) {
-      finalCodewords[idx++] = b1[i]!;
-      finalCodewords[idx++] = b2[i]!;
+  // Split into RS blocks and interleave
+  const dataBlocks: Uint8Array[] = [];
+  const ecBlocks: Uint8Array[] = [];
+  let offset = 0;
+  for (let b = 0; b < spec.numBlocksGroup1; b++) {
+    const block = dataBytes.slice(offset, offset + spec.dataCodewordsGroup1);
+    offset += spec.dataCodewordsGroup1;
+    dataBlocks.push(block);
+    ecBlocks.push(rsEncode(block, spec.ecCodewordsPerBlock));
+  }
+  for (let b = 0; b < spec.numBlocksGroup2; b++) {
+    const block = dataBytes.slice(offset, offset + spec.dataCodewordsGroup2);
+    offset += spec.dataCodewordsGroup2;
+    dataBlocks.push(block);
+    ecBlocks.push(rsEncode(block, spec.ecCodewordsPerBlock));
+  }
+
+  const totalBlocks = dataBlocks.length;
+  const maxDataLen = Math.max(spec.dataCodewordsGroup1, spec.dataCodewordsGroup2);
+  const finalCodewords: number[] = [];
+  for (let i = 0; i < maxDataLen; i++) {
+    for (let b = 0; b < totalBlocks; b++) {
+      if (i < dataBlocks[b]!.length) {
+        finalCodewords.push(dataBlocks[b]![i]!);
+      }
     }
-    for (let i = 0; i < 18; i++) {
-      finalCodewords[idx++] = ec1[i]!;
-      finalCodewords[idx++] = ec2[i]!;
+  }
+  for (let i = 0; i < spec.ecCodewordsPerBlock; i++) {
+    for (let b = 0; b < totalBlocks; b++) {
+      finalCodewords.push(ecBlocks[b]![i]!);
     }
-  } else {
-    const ec = rsEncode(dataBytes, spec.ecCodewords);
-    finalCodewords = new Uint8Array(spec.dataCodewords + spec.ecCodewords);
-    finalCodewords.set(dataBytes, 0);
-    finalCodewords.set(ec, spec.dataCodewords);
   }
 
   const size = spec.size;
@@ -192,6 +320,18 @@ export function generateQrMatrix(text: string): boolean[][] {
     }
   }
   setFunc(size - 8, 8, true);
+
+  // Version info area for versions >= 7
+  if (spec.version >= 7) {
+    const vBits = VERSION_INFO_BITS[spec.version] ?? 0;
+    for (let i = 0; i < 18; i++) {
+      const bit = ((vBits >> i) & 1) === 1;
+      const a = Math.floor(i / 3);
+      const b = (i % 3) + size - 11;
+      setFunc(b, a, bit);
+      setFunc(a, b, bit);
+    }
+  }
 
   // Place data bits in upward/downward 2-column zig-zag
   let bitIdx = 0;

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { generateEan13 } from "@/lib/commerce";
+import { buildProductQrUrl, buildReceiptQrUrl, generateEan13 } from "@/lib/commerce";
+import { buildQrProductsPdfBytes } from "@/lib/pdf-export";
 import { generateCode128Bits, generateQrMatrix } from "@/lib/qrcode";
 import { createCommerceRepository, type CommerceRepository } from "@/server/commerce/repository";
 import { createDatabase, type Database } from "@/server/db/factory";
@@ -13,9 +14,29 @@ beforeEach(async () => {
   repo = createCommerceRepository(db);
 });
 
-describe("QR Code & Barcode engines", () => {
-  it("generates a valid ISO QR matrix with finder patterns and Code-128 bit patterns", () => {
-    const matrix = generateQrMatrix("MINIGEST|RECEIPT:POS-2026-1001|TOTAL:120.00EUR");
+describe("QR Code, Barcode & Dedicated PDF engines", () => {
+  it("generates live scannable Vercel QR URLs, ISO QR matrices, Code-128 barcodes, and vector PDFs", () => {
+    const liveProductUrl = buildProductQrUrl(
+      {
+        sku: "PROD-01",
+        name: "Scanner Pro 2D",
+        barcode: "3760123450015",
+        salePriceCents: 7900,
+        stockQuantity: 15,
+        category: "POS",
+      },
+      "fr",
+    );
+    expect(liveProductUrl).toContain("https://minigest-ruby.vercel.app/fr/v/p/PROD-01");
+
+    const liveReceiptUrl = buildReceiptQrUrl(
+      { receiptNumber: "POS-2026-1001", totalCents: 7900, paymentMethod: "card", customerName: "Client" },
+      [{ name: "Scanner Pro 2D", quantity: 1 }],
+      "fr",
+    );
+    expect(liveReceiptUrl).toContain("https://minigest-ruby.vercel.app/fr/v/r/POS-2026-1001");
+
+    const matrix = generateQrMatrix(liveProductUrl);
     expect(matrix.length).toBeGreaterThanOrEqual(21);
     expect(matrix[0]?.[0]).toBe(true);
     expect(matrix[0]?.[6]).toBe(true);
@@ -27,6 +48,25 @@ describe("QR Code & Barcode engines", () => {
     const ean = generateEan13(123456);
     expect(ean).toHaveLength(13);
     expect(ean).toMatch(/^\d{13}$/);
+
+    const pdfBytes = buildQrProductsPdfBytes({
+      filename: "qr-produit-PROD-01.pdf",
+      title: "FICHE QR PRODUIT",
+      reference: "PROD-01",
+      products: [
+        {
+          sku: "PROD-01",
+          name: "Scanner Pro 2D",
+          barcode: "3760123450015",
+          priceFormatted: "79,00 EUR",
+          qrUrl: liveProductUrl,
+        },
+      ],
+    });
+    const pdfText = new TextDecoder().decode(pdfBytes);
+    expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdfText).toContain("Scanner Pro 2D");
+    expect(pdfText).toContain("PROD-01");
   });
 });
 

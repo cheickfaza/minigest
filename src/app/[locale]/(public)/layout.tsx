@@ -1,4 +1,4 @@
-import { ShieldCheck } from "lucide-react";
+import { QrCode, ShieldCheck, ShoppingCart } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 
@@ -22,6 +22,20 @@ export default async function PublicLayout({ children }: { children: React.React
 
           <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-3">
             <Link
+              href="/admin/pos"
+              className="hidden items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground md:inline-flex"
+            >
+              <ShoppingCart aria-hidden="true" className="size-4 text-primary" />
+              <span>Caisse POS</span>
+            </Link>
+            <Link
+              href="/admin/products"
+              className="hidden items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground md:inline-flex"
+            >
+              <QrCode aria-hidden="true" className="size-4 text-primary" />
+              <span>QR & Catalogue</span>
+            </Link>
+            <Link
               href="/privacy"
               className="hidden text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-block"
             >
@@ -31,11 +45,11 @@ export default async function PublicLayout({ children }: { children: React.React
               <LocaleSwitcher />
             </Suspense>
             <ThemeToggle />
-            <Button asChild variant="secondary" size="sm">
+            <Button asChild variant="primary" size="sm">
               <Link href="/admin">
                 <ShieldCheck aria-hidden="true" className="size-4" />
                 <span className="hidden sm:inline">{t("nav.admin")}</span>
-                <span className="sm:hidden">Admin</span>
+                <span className="sm:hidden">Boutique</span>
               </Link>
             </Button>
           </nav>

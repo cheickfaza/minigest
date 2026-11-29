@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, PackageCheck, RotateCcw } from "lucide-react";
+import { CheckCircle2, Download, PackageCheck, RotateCcw } from "lucide-react";
 import { useLocale } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { QrCodeSvg } from "@/components/ui/qr-barcode";
-import { formatMoneyCents, parseJsonArray, type ReturnLineItem } from "@/lib/commerce";
+import { buildDocumentQrUrl, buildReturnQrUrl, formatMoneyCents, parseJsonArray, type ReturnLineItem } from "@/lib/commerce";
+import { downloadQrProductsPdf } from "@/lib/pdf-export";
 import { processProductReturnAction } from "@/server/commerce/actions";
 import type { Product, ProductReturn, Sale } from "@/server/db/schema";
 
@@ -306,10 +307,42 @@ export function ReturnsManager({
                       <p className="text-base font-bold text-foreground tabular-nums">
                         {formatMoneyCents(ret.refundAmountCents, locale)}
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const liveUrl = buildReturnQrUrl(ret, items, locale);
+                          downloadQrProductsPdf({
+                            filename: `avoir-qr-${ret.returnNumber}.pdf`,
+                            title: `AVOIR / RETOUR - ${ret.returnNumber}`,
+                            subtitle: `Ticket source: ${ret.receiptNumber} | Motif: ${ret.reason}`,
+                            reference: ret.returnNumber,
+                            totalFormatted: formatMoneyCents(ret.refundAmountCents, locale),
+                            mainQrUrl: liveUrl,
+                            products: items.map((item, idx) => ({
+                              sku: `RET-${idx + 1}`,
+                              name: item.name,
+                              barcode: ret.returnNumber,
+                              quantity: item.quantity,
+                              priceFormatted: formatMoneyCents(item.refundUnitCents * item.quantity, locale),
+                              qrUrl: buildDocumentQrUrl(
+                                "RETURN",
+                                ret.returnNumber,
+                                (item.refundUnitCents / 100).toFixed(2),
+                                item.name,
+                                locale,
+                              ),
+                            })),
+                          });
+                        }}
+                        className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        <Download aria-hidden="true" className="size-3" />
+                        PDF QR
+                      </button>
                     </div>
                     <QrCodeSvg
-                      value={`MINIGEST|RETURN:${ret.returnNumber}|RECEIPT:${ret.receiptNumber}|REFUND:${(ret.refundAmountCents / 100).toFixed(2)}EUR`}
-                      size={56}
+                      value={buildReturnQrUrl(ret, items, locale)}
+                      size={64}
                     />
                   </div>
                 </div>

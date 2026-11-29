@@ -1,6 +1,10 @@
 /**
- * Shared domain types, permissions matrix, formatting helpers, and forecasting algorithms.
+ * Shared domain types, permissions matrix, formatting helpers, and live QR Code URL builders.
  */
+
+export const PUBLIC_VERCEL_ORIGIN =
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_APP_URL) ||
+  "https://minigest-ruby.vercel.app";
 
 export const ALL_PERMISSIONS = [
   "pos",
@@ -103,4 +107,98 @@ export function generateEan13(seed?: number): string {
   }
   const check = (10 - (sum % 10)) % 10;
   return `${digits12}${check}`;
+}
+
+/**
+ * Builds a live, scannable Vercel URL for a Product QR Code so any smartphone camera
+ * immediately opens the live verified product card on https://minigest-ruby.vercel.app.
+ */
+export function buildProductQrUrl(
+  product: {
+    sku: string;
+    name: string;
+    barcode: string;
+    salePriceCents: number;
+    stockQuantity: number;
+    category?: string;
+  },
+  locale = "fr",
+): string {
+  const params = new URLSearchParams({
+    n: product.name.slice(0, 48),
+    p: String(product.salePriceCents),
+    b: product.barcode,
+    s: String(product.stockQuantity),
+  });
+  if (product.category) params.set("c", product.category.slice(0, 24));
+  return `${PUBLIC_VERCEL_ORIGIN}/${locale}/v/p/${encodeURIComponent(product.sku)}?${params.toString()}`;
+}
+
+/**
+ * Builds a live, scannable Vercel URL for a POS Receipt QR Code containing the receipt
+ * reference and the concerned products.
+ */
+export function buildReceiptQrUrl(
+  sale: {
+    receiptNumber: string;
+    totalCents: number;
+    paymentMethod: string;
+    customerName?: string | null;
+  },
+  items: { name: string; quantity: number; lineTotalCents?: number }[],
+  locale = "fr",
+): string {
+  const summary = items
+    .map((item) => `${item.quantity}x ${item.name.slice(0, 24)}`)
+    .join(" | ")
+    .slice(0, 85);
+  const params = new URLSearchParams({
+    t: String(sale.totalCents),
+    m: sale.paymentMethod,
+    c: (sale.customerName || "Client").slice(0, 28),
+    i: summary,
+  });
+  return `${PUBLIC_VERCEL_ORIGIN}/${locale}/v/r/${encodeURIComponent(sale.receiptNumber)}?${params.toString()}`;
+}
+
+/**
+ * Builds a live, scannable Vercel URL for a Return / Credit Note QR Code.
+ */
+export function buildReturnQrUrl(
+  ret: {
+    returnNumber: string;
+    receiptNumber: string;
+    refundAmountCents: number;
+  },
+  items: { name: string; quantity: number }[],
+  locale = "fr",
+): string {
+  const summary = items
+    .map((item) => `${item.quantity}x ${item.name.slice(0, 24)}`)
+    .join(" | ")
+    .slice(0, 85);
+  const params = new URLSearchParams({
+    r: ret.receiptNumber,
+    t: String(ret.refundAmountCents),
+    i: summary,
+  });
+  return `${PUBLIC_VERCEL_ORIGIN}/${locale}/v/ret/${encodeURIComponent(ret.returnNumber)}?${params.toString()}`;
+}
+
+/**
+ * Builds a live, scannable Vercel URL for a Custom Document / Invoice / Reference QR Code.
+ */
+export function buildDocumentQrUrl(
+  docType: string,
+  ref: string,
+  amountEuros: string,
+  clientOrProducts: string,
+  locale = "fr",
+): string {
+  const params = new URLSearchParams({
+    k: docType,
+    a: amountEuros,
+    i: clientOrProducts.slice(0, 85),
+  });
+  return `${PUBLIC_VERCEL_ORIGIN}/${locale}/v/doc/${encodeURIComponent(ref || "REF")}?${params.toString()}`;
 }
