@@ -20,13 +20,14 @@ export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDi
   return <div className={cn("px-5 py-4", className)} {...props} />;
 }
 
-type BadgeTone = "neutral" | "success" | "warning" | "primary";
+type BadgeTone = "neutral" | "success" | "warning" | "primary" | "danger";
 
 const tones: Record<BadgeTone, string> = {
   neutral: "bg-surface-muted text-muted-foreground",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
   primary: "bg-primary-soft text-primary",
+  danger: "bg-danger-soft text-danger",
 };
 
 export function Badge({ tone = "neutral", className, ...props }: React.HTMLAttributes<HTMLSpanElement> & { tone?: BadgeTone }) {

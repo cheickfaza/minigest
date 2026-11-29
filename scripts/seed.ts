@@ -4,6 +4,7 @@
  */
 import "dotenv/config";
 
+import { ensureCommerceSeeded } from "../src/server/commerce/seed-defaults";
 import { createDatabase } from "../src/server/db/factory";
 import { leads } from "../src/server/db/schema";
 
@@ -78,7 +79,8 @@ async function main() {
   ];
 
   await db.insert(leads).values(samples).onConflictDoNothing();
-  console.log(`✓ Seed complete (${samples.length} sample leads ensured).`);
+  await ensureCommerceSeeded(db);
+  console.log(`✓ Seed complete (${samples.length} sample leads + multi-store ERP/POS catalog ensured).`);
 }
 
 main().catch((err) => {

@@ -3,7 +3,9 @@ import { getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 
 import { AdminShell } from "@/components/admin/admin-shell";
+import { CommerceProvider } from "@/components/admin/commerce-context";
 import { getAdminSession } from "@/server/auth/guard";
+import { commerceRepository } from "@/server/commerce";
 import { leadRepository } from "@/server/leads";
 
 export const dynamic = "force-dynamic";
@@ -32,11 +34,20 @@ export default async function ProtectedAdminLayout({
   const session = await getAdminSession();
   if (!session) redirect(`/${locale}/admin/login`);
 
-  const stats = await (await leadRepository()).stats();
+  const [leadRepo, commRepo] = await Promise.all([leadRepository(), commerceRepository()]);
+  const [stats, stores, products] = await Promise.all([
+    leadRepo.stats(),
+    commRepo.listStores(),
+    commRepo.listProducts(),
+  ]);
+
+  const lowStockCount = products.filter((p) => p.stockQuantity <= p.minStockThreshold).length;
 
   return (
-    <AdminShell adminEmail={session.email} pendingCount={stats.pending}>
-      {children}
-    </AdminShell>
+    <CommerceProvider stores={stores}>
+      <AdminShell adminEmail={session.email} pendingCount={stats.pending} lowStockCount={lowStockCount}>
+        {children}
+      </AdminShell>
+    </CommerceProvider>
   );
 }

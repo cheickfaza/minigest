@@ -7,7 +7,9 @@ import * as schema from "./schema";
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 export const MIGRATIONS_FOLDER = path.join(process.cwd(), "drizzle");
-export const LOCAL_DB_DIR = path.join(process.cwd(), ".data", "pglite");
+export const LOCAL_DB_DIR = process.env.VERCEL
+  ? path.join("/tmp", "minigest-pglite")
+  : path.join(process.cwd(), ".data", "pglite");
 
 interface CreateDatabaseOptions {
   /** Postgres connection string. When empty, an embedded PGlite database is used. */
